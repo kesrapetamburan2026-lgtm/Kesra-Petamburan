@@ -1,0 +1,488 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email is string &&
+        request.auth.token.email.size() >= 3 &&
+        request.auth.token.email.size() <= 160;
+    }
+
+    function authEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    // Primary bootstrapped Admin Pengelola Kelurahan Petamburan (0 DB reads)
+    function isPrimaryAdmin() {
+      return hasVerifiedEmail() && authEmail() == 'kesra.petamburan2026@gmail.com';
+    }
+
+    // Registered Co-Admins in /admins/{adminEmail} (constant 1 lookup per request, independent of resource.data)
+    function isAdmin() {
+      return isPrimaryAdmin() ||
+        (hasVerifiedEmail() && exists(/databases/$(database)/documents/admins/$(authEmail())));
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailDocId(id) {
+      return id is string && id.size() >= 5 && id.size() <= 160 &&
+        id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalNumberRange(data, key, minVal, maxVal) {
+      return !(key in data) || data[key] == null || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isValidAdminUser(data, docId) {
+      return data.email is string && data.email == docId && isValidEmailDocId(data.email) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.roleTitle is string && data.roleTitle.size() >= 1 && data.roleTitle.size() <= 80 &&
+        data.addedByEmail is string && data.addedByEmail.size() >= 3 && data.addedByEmail.size() <= 160 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPersonnel(data) {
+      return data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.employeeEmail is string && data.employeeEmail.size() <= 160 &&
+        (data.employeeEmail == '' || isValidEmailDocId(data.employeeEmail)) &&
+        data.pjlpCode is string && data.pjlpCode.size() >= 1 && data.pjlpCode.size() <= 40 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.category in ['PPSU', 'PPPK PW'] &&
+        data.gender in ['Laki-laki', 'Perempuan'] &&
+        data.role is string && data.role.size() >= 1 && data.role.size() <= 80 &&
+        data.zone is string && data.zone.size() >= 1 && data.zone.size() <= 80 &&
+        data.shift is string && data.shift.size() >= 1 && data.shift.size() <= 40 &&
+        data.status in ['Aktif', 'Nonaktif'] &&
+        isOptionalString(data, 'pin', 30) &&
+        isOptionalString(data, 'phone', 30) &&
+        isOptionalString(data, 'nik', 30) &&
+        isOptionalString(data, 'kkNumber', 30) &&
+        isOptionalString(data, 'bpjsKesehatan', 40) &&
+        isOptionalString(data, 'bpjsKetenagakerjaan', 40) &&
+        isOptionalString(data, 'address', 300) &&
+        isOptionalString(data, 'photoData', 200000) &&
+        isOptionalString(data, 'contractStartDate', 20) &&
+        isOptionalString(data, 'contractEndDate', 20) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAttendance(data) {
+      return data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.employeeEmail is string && data.employeeEmail.size() <= 160 &&
+        (data.employeeEmail == '' || isValidEmailDocId(data.employeeEmail)) &&
+        data.personnelId is string && isValidId(data.personnelId) &&
+        data.personnelName is string && data.personnelName.size() >= 1 && data.personnelName.size() <= 120 &&
+        data.zone is string && data.zone.size() >= 1 && data.zone.size() <= 80 &&
+        data.date is string && data.date.size() == 10 &&
+        data.monthKey is string && data.monthKey.size() == 7 &&
+        data.status in ['HADIR', 'TERLAMBAT', 'IZIN', 'SAKIT', 'CUTI', 'ALFA'] &&
+        data.method in ['OPERATOR', 'GPS', 'FINGERPRINT', 'CUTI_SYNC'] &&
+        isOptionalString(data, 'checkInTime', 16) &&
+        isOptionalString(data, 'checkOutTime', 16) &&
+        isOptionalNumberRange(data, 'latitude', -90, 90) &&
+        isOptionalNumberRange(data, 'longitude', -180, 180) &&
+        isOptionalNumberRange(data, 'distanceMeters', 0, 1000000) &&
+        isOptionalString(data, 'locationLabel', 160) &&
+        isOptionalString(data, 'notes', 300) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLeaveRequest(data) {
+      return data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.employeeEmail is string && data.employeeEmail.size() <= 160 &&
+        (data.employeeEmail == '' || isValidEmailDocId(data.employeeEmail)) &&
+        data.personnelId is string && isValidId(data.personnelId) &&
+        data.personnelName is string && data.personnelName.size() >= 1 && data.personnelName.size() <= 120 &&
+        data.leaveType in ['IZIN', 'SAKIT', 'CUTI'] &&
+        data.startDate is string && data.startDate.size() == 10 &&
+        data.endDate is string && data.endDate.size() == 10 &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 400 &&
+        data.status in ['MENUNGGU', 'DISETUJUI', 'DITOLAK'] &&
+        isOptionalString(data, 'reviewerNote', 300) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWarningLetter(data) {
+      return data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.employeeEmail is string && data.employeeEmail.size() <= 160 &&
+        (data.employeeEmail == '' || isValidEmailDocId(data.employeeEmail)) &&
+        data.personnelId is string && isValidId(data.personnelId) &&
+        data.personnelName is string && data.personnelName.size() >= 1 && data.personnelName.size() <= 120 &&
+        data.level in ['SP1', 'SP2', 'SP3'] &&
+        data.violationCategory is string && data.violationCategory.size() >= 1 && data.violationCategory.size() <= 100 &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 500 &&
+        data.issuedDate is string && data.issuedDate.size() == 10 &&
+        data.validUntilDate is string && data.validUntilDate.size() == 10 &&
+        data.status in ['AKTIF', 'SELESAI'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWorkZone(data) {
+      return data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 30 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.targetHeadcount is int && data.targetHeadcount >= 0 && data.targetHeadcount <= 500 &&
+        isOptionalString(data, 'coordinatorName', 100) &&
+        isOptionalString(data, 'areaNotes', 250) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function employeeOwnsPersonnelDoc(personnelId) {
+      return exists(/databases/$(database)/documents/personnel/$(personnelId)) &&
+        get(/databases/$(database)/documents/personnel/$(personnelId)).data.employeeEmail == authEmail();
+    }
+
+    function isValidBootstrap(data) {
+      return data.ownerEmail is string && isValidEmailDocId(data.ownerEmail) &&
+        data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        isValidTimestamp(data.claimedAt);
+    }
+
+    // One-time atomic bootstrap lock: can ONLY be created once when no bootstrap doc exists yet
+    match /org_config/{configId} {
+      allow get: if hasVerifiedEmail() && configId == 'bootstrap';
+      allow list: if false;
+
+      allow create: if hasVerifiedEmail() &&
+        configId == 'bootstrap' &&
+        !exists(/databases/$(database)/documents/org_config/bootstrap) &&
+        incoming().keys().hasAll(['ownerEmail', 'ownerUid', 'claimedAt']) &&
+        incoming().keys().hasOnly(['ownerEmail', 'ownerUid', 'claimedAt']) &&
+        incoming().ownerEmail == authEmail() &&
+        incoming().ownerUid == request.auth.uid &&
+        isValidBootstrap(incoming());
+
+      allow update, delete: if false;
+    }
+
+    // 0. Admin registry: users can ONLY check their own email doc to detect role; admins manage list;
+    // first-run owner can atomically claim admin ONCE alongside /org_config/bootstrap
+    match /admins/{adminEmail} {
+      allow get: if hasVerifiedEmail() && isValidEmailDocId(adminEmail) &&
+        (authEmail() == adminEmail || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if hasVerifiedEmail() &&
+        isValidEmailDocId(adminEmail) &&
+        incoming().keys().hasAll(['email', 'name', 'roleTitle', 'addedByEmail', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['email', 'name', 'roleTitle', 'addedByEmail', 'createdAt', 'updatedAt']) &&
+        incoming().addedByEmail == authEmail() &&
+        isValidAdminUser(incoming(), adminEmail) &&
+        (
+          isAdmin() ||
+          (
+            adminEmail == authEmail() &&
+            !exists(/databases/$(database)/documents/org_config/bootstrap) &&
+            existsAfter(/databases/$(database)/documents/org_config/bootstrap) &&
+            getAfter(/databases/$(database)/documents/org_config/bootstrap).data.ownerEmail == authEmail()
+          )
+        );
+
+      allow update: if hasVerifiedEmail() &&
+        isValidEmailDocId(adminEmail) &&
+        isValidAdminUser(incoming(), adminEmail) &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'roleTitle', 'updatedAt']) &&
+        isAdmin();
+
+      allow delete: if hasVerifiedEmail() &&
+        isValidEmailDocId(adminEmail) &&
+        adminEmail != 'kesra.petamburan2026@gmail.com' &&
+        isAdmin();
+    }
+
+    // 1. Personnel collection: Admin has full CRUD; Employee can ONLY read own record & edit safe self-service fields
+    match /personnel/{personnelId} {
+      allow get: if hasVerifiedEmail() && isValidId(personnelId) &&
+        (existing().employeeEmail == authEmail() || isAdmin());
+      allow list: if hasVerifiedEmail() &&
+        (resource.data.employeeEmail == authEmail() || isAdmin());
+
+      allow create: if hasVerifiedEmail() &&
+        isValidId(personnelId) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().keys().hasAll([
+          'createdByUid', 'employeeEmail', 'pjlpCode', 'name', 'category', 'gender',
+          'role', 'zone', 'shift', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'createdByUid', 'employeeEmail', 'pjlpCode', 'pin', 'name', 'category', 'gender',
+          'role', 'zone', 'shift', 'status', 'phone', 'nik', 'kkNumber',
+          'bpjsKesehatan', 'bpjsKetenagakerjaan', 'address', 'photoData',
+          'contractStartDate', 'contractEndDate', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidPersonnel(incoming()) &&
+        isAdmin();
+
+      allow update: if hasVerifiedEmail() &&
+        isValidId(personnelId) &&
+        isValidPersonnel(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Tier 1: Admin Pengelola can modify all mutable personnel fields
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'employeeEmail', 'pjlpCode', 'pin', 'name', 'category', 'gender',
+              'role', 'zone', 'shift', 'status', 'phone', 'nik', 'kkNumber',
+              'bpjsKesehatan', 'bpjsKetenagakerjaan', 'address', 'photoData',
+              'contractStartDate', 'contractEndDate', 'updatedAt'
+            ])
+          ) ||
+          // Tier 2: Employee Self-Service can ONLY update own contact/address/photo (cannot alter HR/contract/email fields)
+          (
+            existing().employeeEmail == authEmail() &&
+            incoming().employeeEmail == existing().employeeEmail &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'phone', 'address', 'photoData', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if hasVerifiedEmail() && isValidId(personnelId) && isAdmin();
+    }
+
+    // 2. Attendance collection: Admin manages all; Employee reads own & records own GPS check-in / check-out only
+    match /attendance/{attendanceId} {
+      allow get: if hasVerifiedEmail() && isValidId(attendanceId) &&
+        (existing().employeeEmail == authEmail() || isAdmin());
+      allow list: if hasVerifiedEmail() &&
+        (resource.data.employeeEmail == authEmail() || isAdmin());
+
+      allow create: if hasVerifiedEmail() &&
+        isValidId(attendanceId) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().keys().hasAll([
+          'createdByUid', 'employeeEmail', 'personnelId', 'personnelName', 'zone',
+          'date', 'monthKey', 'status', 'method', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'createdByUid', 'employeeEmail', 'personnelId', 'personnelName', 'zone',
+          'date', 'monthKey', 'status', 'method', 'checkInTime',
+          'checkOutTime', 'latitude', 'longitude', 'distanceMeters',
+          'locationLabel', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidAttendance(incoming()) &&
+        (
+          isAdmin() ||
+          (
+            incoming().employeeEmail == authEmail() &&
+            incoming().method == 'GPS' &&
+            incoming().status in ['HADIR', 'TERLAMBAT'] &&
+            employeeOwnsPersonnelDoc(incoming().personnelId)
+          )
+        );
+
+      allow update: if hasVerifiedEmail() &&
+        isValidId(attendanceId) &&
+        isValidAttendance(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().personnelId == existing().personnelId &&
+        incoming().date == existing().date &&
+        incoming().monthKey == existing().monthKey &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Tier 1: Admin Pengelola can update attendance or re-link employeeEmail
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'employeeEmail', 'personnelName', 'zone', 'status', 'method', 'checkInTime',
+              'checkOutTime', 'latitude', 'longitude', 'distanceMeters',
+              'locationLabel', 'notes', 'updatedAt'
+            ])
+          ) ||
+          // Tier 2: Employee can ONLY record GPS check-out time & note on their own record
+          (
+            existing().employeeEmail == authEmail() &&
+            incoming().employeeEmail == existing().employeeEmail &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'checkOutTime', 'notes', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if hasVerifiedEmail() && isValidId(attendanceId) && isAdmin();
+    }
+
+    // 3. Leave requests: Employee submits own (locked to MENUNGGU); Admin reviews (DISETUJUI/DITOLAK)
+    match /leave_requests/{leaveId} {
+      allow get: if hasVerifiedEmail() && isValidId(leaveId) &&
+        (existing().employeeEmail == authEmail() || isAdmin());
+      allow list: if hasVerifiedEmail() &&
+        (resource.data.employeeEmail == authEmail() || isAdmin());
+
+      allow create: if hasVerifiedEmail() &&
+        isValidId(leaveId) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().keys().hasAll([
+          'createdByUid', 'employeeEmail', 'personnelId', 'personnelName', 'leaveType',
+          'startDate', 'endDate', 'reason', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'createdByUid', 'employeeEmail', 'personnelId', 'personnelName', 'leaveType',
+          'startDate', 'endDate', 'reason', 'status', 'reviewerNote',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().status == 'MENUNGGU' &&
+        (!('reviewerNote' in incoming()) || incoming().reviewerNote == '') &&
+        isValidLeaveRequest(incoming()) &&
+        (
+          isAdmin() ||
+          (
+            incoming().employeeEmail == authEmail() &&
+            employeeOwnsPersonnelDoc(incoming().personnelId)
+          )
+        );
+
+      allow update: if hasVerifiedEmail() &&
+        isValidId(leaveId) &&
+        isValidLeaveRequest(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().personnelId == existing().personnelId &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin() &&
+        (
+          // Action 1: Admin approves or rejects a pending request (terminal state locked once decided)
+          (
+            existing().status == 'MENUNGGU' &&
+            incoming().status in ['DISETUJUI', 'DITOLAK'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'reviewerNote', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Admin syncs linked employeeEmail when updating personnel profile
+          (
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'employeeEmail', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if hasVerifiedEmail() && isValidId(leaveId) &&
+        (
+          isAdmin() ||
+          (existing().employeeEmail == authEmail() && existing().status == 'MENUNGGU')
+        );
+    }
+
+    // 4. Warning letters (SP1-SP3): Strictly Admin-managed; Employee can ONLY read their own SP records
+    match /warning_letters/{warningId} {
+      allow get: if hasVerifiedEmail() && isValidId(warningId) &&
+        (existing().employeeEmail == authEmail() || isAdmin());
+      allow list: if hasVerifiedEmail() &&
+        (resource.data.employeeEmail == authEmail() || isAdmin());
+
+      allow create: if hasVerifiedEmail() &&
+        isValidId(warningId) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().keys().hasAll([
+          'createdByUid', 'employeeEmail', 'personnelId', 'personnelName', 'level',
+          'violationCategory', 'description', 'issuedDate',
+          'validUntilDate', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'createdByUid', 'employeeEmail', 'personnelId', 'personnelName', 'level',
+          'violationCategory', 'description', 'issuedDate',
+          'validUntilDate', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidWarningLetter(incoming()) &&
+        isAdmin();
+
+      allow update: if hasVerifiedEmail() &&
+        isValidId(warningId) &&
+        isValidWarningLetter(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().personnelId == existing().personnelId &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin() &&
+        (
+          // Action 1: Admin resolves active warning letter (terminal state locked once SELESAI)
+          (
+            existing().status == 'AKTIF' &&
+            incoming().status == 'SELESAI' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Admin syncs linked employeeEmail
+          (
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'employeeEmail', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if hasVerifiedEmail() && isValidId(warningId) && isAdmin();
+    }
+
+    // 5. Work zones: Strictly Admin Pengelola only
+    match /zones/{zoneId} {
+      allow get: if hasVerifiedEmail() && isValidId(zoneId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if hasVerifiedEmail() &&
+        isValidId(zoneId) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().keys().hasAll([
+          'createdByUid', 'code', 'name', 'targetHeadcount', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'createdByUid', 'code', 'name', 'coordinatorName', 'targetHeadcount',
+          'areaNotes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidWorkZone(incoming()) &&
+        isAdmin();
+
+      allow update: if hasVerifiedEmail() &&
+        isValidId(zoneId) &&
+        isValidWorkZone(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'name', 'coordinatorName', 'targetHeadcount', 'areaNotes', 'updatedAt'
+        ]) &&
+        isAdmin();
+
+      allow delete: if hasVerifiedEmail() && isValidId(zoneId) && isAdmin();
+    }
+  }
+}

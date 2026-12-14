@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">PPSU Petamburan</string>
+    <string name="app_subtitle">SIM-SDM &amp; Absensi Kelurahan Petamburan</string>
+    <string name="nav_dashboard">Beranda</string>
+    <string name="nav_personnel">Personil</string>
+    <string name="nav_attendance">Absensi</string>
+    <string name="nav_sdm">SDM &amp; SP</string>
+    <string name="nav_ai">AI SDM</string>
+    <string name="sign_in_google">Masuk dengan Google</string>
+    <string name="sign_out">Keluar</string>
+    <string name="cd_hero_banner">Ilustrasi Pasukan Oranye PPSU Kelurahan Petamburan</string>
+    <string name="cd_add_personnel">Tambah Personil Baru</string>
+    <string name="cd_search">Cari data personil</string>
+    <string name="cd_gps_location">Ambil lokasi GPS</string>
+    <string name="cd_sign_out">Keluar dari akun</string>
+</resources>

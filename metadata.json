@@ -1,0 +1,6 @@
+{
+  "name": "PPSU Petamburan",
+  "description": "Aplikasi SIM-SDM dan Absensi PPSU Kelurahan Petamburan lengkap dengan biodata personil, absensi operator/GPS/fingerprint, zona RW, cuti/izin, SP1-SP3, dan Asisten AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

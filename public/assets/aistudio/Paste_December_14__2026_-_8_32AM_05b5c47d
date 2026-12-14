@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SIM-SDM &amp; Absensi PPSU Kelurahan Petamburan</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- SheetJS (XLSX) untuk Baca & Export File Excel Fingerprint (.xls, .xlsx, .csv) -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<!-- ... existing code ... -->
+            persSearch: '',
+            persZone: 'ALL',
+            persShift: 'ALL',
+            persRole: 'ALL',
+            persCat: 'ALL',
+            persGender: 'ALL',
+            persViewMode: 'table',
+            fpMonth: '',
+<!-- ... existing code ... -->
+        function renderPersonilHTML() {
+            const zones = getZoneList();
+            const invalidCount = appState.personnel.filter(p => isNonPersonLabel(p.name)).length;
+
+            // Tandai nama kembar (seperti Omang #1 dan Omang #2) agar operator mudah membedakannya
+            const nameTotalMap = {};
+            appState.personnel.forEach(p => {
+                const k = String(p.name || '').trim().toLowerCase();
+                nameTotalMap[k] = (nameTotalMap[k] || 0) + 1;
+            });
+            const nameRunningIdx = {};
+            const duplicateOrdinalById = {};
+            appState.personnel.forEach(p => {
+                const k = String(p.name || '').trim().toLowerCase();
+                if (nameTotalMap[k] > 1) {
+                    nameRunningIdx[k] = (nameRunningIdx[k] || 0) + 1;
+                    duplicateOrdinalById[p.id] = nameRunningIdx[k];
+                }
+            });
+
+            const filtered = appState.personnel.filter(p => {
+                if (uiFilters.persZone !== 'ALL' && p.zone !== uiFilters.persZone) return false;
+                if (uiFilters.persShift !== 'ALL' && p.shift !== uiFilters.persShift) return false;
+                if (uiFilters.persRole !== 'ALL' && p.role !== uiFilters.persRole) return false;
+                if (uiFilters.persCat !== 'ALL' && (p.category || 'PPSU') !== uiFilters.persCat) return false;
+                if (uiFilters.persGender !== 'ALL' && (p.gender || 'Laki-laki') !== uiFilters.persGender) return false;
+                if (uiFilters.persSearch) {
+                    const q = uiFilters.persSearch.toLowerCase();
+                    const matchBasic = p.name.toLowerCase().includes(q) ||
+                        String(p.id).toLowerCase().includes(q) ||
+                        String(p.pin || '').toLowerCase().includes(q);
+                    const matchBio = String(p.nik || '').toLowerCase().includes(q) ||
+                        String(p.kkNumber || '').toLowerCase().includes(q) ||
+                        String(p.bpjsKesehatan || '').toLowerCase().includes(q) ||
+                        String(p.bpjsKetenagakerjaan || '').toLowerCase().includes(q) ||
+                        String(p.address || '').toLowerCase().includes(q);
+                    if (!matchBasic && !matchBio) return false;
+                }
+                return true;
+            });
+
+            const allFilteredSelected = filtered.length > 0 && filtered.every(p => selectedPersonnelIds.has(p.id));
+            const totalMale = appState.personnel.filter(p => (p.gender || 'Laki-laki') === 'Laki-laki').length;
+            const totalFemale = appState.personnel.filter(p => p.gender === 'Perempuan').length;
+            const completeBioCount = appState.personnel.filter(p => p.nik && p.kkNumber && p.bpjsKesehatan && p.bpjsKetenagakerjaan && p.address).length;
+
+            return `
+                <div class="space-y-4">
+                    ${invalidCount > 0 ? `
+                        <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+                            <p class="font-bold text-rose-800">Terdeteksi ${invalidCount} baris label header (seperti "NAMA PPSU") yang bukan nama personil.</p>
+                            <button onclick="cleanInvalidPersonnelLabels()" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold">Bersihkan ${invalidCount} Baris Non-Personil</button>
+                        </div>
+                    ` : ''}
+
+                    <!-- Ringkasan Cepat Personil & Kelengkapan Biodata -->
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                        <div class="p-3.5 rounded-2xl bg-white border border-orange-200/80 shadow-xs flex items-center justify-between">
+                            <div>
+                                <p class="text-[11px] font-semibold text-slate-500">Total Personil Terdaftar</p>
+                                <p class="text-xl font-black text-slate-900 mt-0.5">${appState.personnel.length} <span class="text-xs font-bold text-orange-600">Orang</span></p>
+                            </div>
+                            <div class="w-10 h-10 rounded-xl bg-orange-100 text-orange-700 flex items-center justify-center">
+                                <i data-lucide="users" class="w-5 h-5"></i>
+                            </div>
+                        </div>
+                        <div class="p-3.5 rounded-2xl bg-white border border-orange-200/80 shadow-xs flex items-center justify-between">
+                            <div>
+                                <p class="text-[11px] font-semibold text-slate-500">Komposisi Gender</p>
+                                <p class="text-sm font-extrabold text-slate-900 mt-1">${totalMale} Laki-laki • ${totalFemale} Perempuan</p>
+                            </div>
+                            <div class="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center">
+                                <i data-lucide="user-check" class="w-5 h-5"></i>
+                            </div>
+                        </div>
+                        <div class="p-3.5 rounded-2xl bg-white border border-orange-200/80 shadow-xs flex items-center justify-between">
+                            <div>
+                                <p class="text-[11px] font-semibold text-slate-500">Biodata KTP &amp; BPJS Lengkap</p>
+                                <p class="text-xl font-black text-emerald-700 mt-0.5">${completeBioCount} <span class="text-xs font-semibold text-slate-400">/ ${appState.personnel.length}</span></p>
+                            </div>
+                            <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                                <i data-lucide="id-card" class="w-5 h-5"></i>
+                            </div>
+                        </div>
+                        <div class="p-3.5 rounded-2xl bg-white border border-orange-200/80 shadow-xs flex items-center justify-between">
+                            <div>
+                                <p class="text-[11px] font-semibold text-slate-500">Hasil Filter Tampil</p>
+                                <p class="text-xl font-black text-orange-700 mt-0.5">${filtered.length} <span class="text-xs font-semibold text-slate-400">Personil</span></p>
+                            </div>
+                            <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                                <i data-lucide="filter" class="w-5 h-5"></i>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border border-orange-200/80 shadow-xs overflow-hidden">
+                        <!-- Toolbar Filter & Aksi -->
+                        <div class="p-4 border-b border-orange-100 space-y-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex items-center gap-1.5 bg-orange-50 p-1 rounded-xl border border-orange-200/80 text-xs">
+                                    <button type="button" onclick="uiFilters.persViewMode = 'table'; renderAll();" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition ${uiFilters.persViewMode !== 'cards' ? 'bg-orange-600 text-white shadow-xs' : 'text-orange-900 hover:bg-orange-100'}">
+                                        <i data-lucide="table-2" class="w-3.5 h-3.5"></i>
+                                        <span>Tampilan Tabel</span>
+                                    </button>
+                                    <button type="button" onclick="uiFilters.persViewMode = 'cards'; renderAll();" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition ${uiFilters.persViewMode === 'cards' ? 'bg-orange-600 text-white shadow-xs' : 'text-orange-900 hover:bg-orange-100'}">
+                                        <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
+                                        <span>Kartu Biodata</span>
+                                    </button>
+                                </div>
+
+                                <div class="flex flex-wrap items-center gap-2">
+                                    ${selectedPersonnelIds.size > 0 ? `
+                                        <button onclick="deleteSelectedPersonnel()" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">Hapus Terpilih (${selectedPersonnelIds.size})</button>
+                                    ` : ''}
+                                    <button onclick="exportPersonnelBiodataXLSX()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold">
+                                        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                                        <span>Export Excel Biodata</span>
+                                    </button>
+                                    <button onclick="openScheduleRosterImportModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
+                                        <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+                                        <span>Impor Jadwal Zona</span>
+                                    </button>
+                                    <button onclick="openAddPersonnelModal()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-extrabold shadow-xs">
+                                        <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
+                                        <span>Tambah Personil</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-xs">
+                                <input type="text" value="${escapeHtml(uiFilters.persSearch)}" oninput="uiFilters.persSearch = this.value; renderAll();" placeholder="Cari nama, ID, NIK, KK, BPJS, alamat..." class="lg:col-span-2 px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-orange-500" />
+                                <select onchange="uiFilters.persZone = this.value; renderAll();" class="px-3 py-2 rounded-xl border border-slate-200">
+                                    <option value="ALL">Semua Zona Wilayah</option>
+                                    <option value="Belum Ditentukan" ${uiFilters.persZone === 'Belum Ditentukan' ? 'selected' : ''}>Belum Ditentukan</option>
+                                    ${zones.map(z => {
+                                        const full = getZoneFullLabel(z);
+                                        return `<option value="${escapeHtml(full)}" ${uiFilters.persZone === full ? 'selected' : ''}>${escapeHtml(full)}</option>`;
+                                    }).join('')}
+                                </select>
+                                <select onchange="uiFilters.persGender = this.value; renderAll();" class="px-3 py-2 rounded-xl border border-slate-200">
+                                    <option value="ALL">Semua Jenis Kelamin</option>
+                                    <option value="Laki-laki" ${uiFilters.persGender === 'Laki-laki' ? 'selected' : ''}>Laki-laki</option>
+                                    <option value="Perempuan" ${uiFilters.persGender === 'Perempuan' ? 'selected' : ''}>Perempuan</option>
+                                </select>
+                                <select onchange="uiFilters.persCat = this.value; renderAll();" class="px-3 py-2 rounded-xl border border-slate-200">
+                                    <option value="ALL">PPSU &amp; PPPK PW</option>
+                                    <option value="PPSU" ${uiFilters.persCat === 'PPSU' ? 'selected' : ''}>PPSU</option>
+                                    <option value="PPPK PW" ${uiFilters.persCat === 'PPPK PW' ? 'selected' : ''}>PPPK PW</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        ${uiFilters.persViewMode === 'cards' ? `
+                            <!-- Tampilan Grid Kartu Biodata -->
+                            <div class="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 bg-orange-50/20">
+                                ${filtered.length === 0 ? `
+                                    <div class="col-span-full py-12 text-center space-y-2">
+                                        <p class="text-sm font-bold text-slate-700">Tidak Ada Data Personil yang Cocok</p>
+                                        <p class="text-xs text-slate-400">Ubah filter pencarian atau klik Tambah Personil.</p>
+                                    </div>
+                                ` : filtered.map((p, idx) => {
+                                    const tenure = calculateContractTenure(p);
+                                    const highestActiveSP = getPersonHighestActiveSP(p.id);
+                                    const dupNo = duplicateOrdinalById[p.id];
+                                    const genderLabel = p.gender || 'Laki-laki';
+                                    return `
+                                        <div class="rounded-2xl bg-white border border-orange-200/80 shadow-xs p-4 flex flex-col justify-between gap-3 hover:border-orange-400 transition">
+                                            <div class="space-y-3">
+                                                <div class="flex items-start justify-between gap-2">
+                                                    <div class="flex items-center gap-3 min-w-0">
+                                                        ${renderPersonnelAvatarThumb(p, 'w-12 h-12 text-sm')}
+                                                        <div class="min-w-0">
+                                                            <div class="flex items-center gap-1.5 flex-wrap">
+                                                                <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px] font-extrabold">#${idx + 1}</span>
+                                                                <span class="font-mono text-[11px] font-bold text-orange-700">${escapeHtml(p.id)}</span>
+                                                                <span class="px-1.5 py-0.2 rounded bg-orange-100 text-orange-900 text-[9px] font-extrabold">${escapeHtml(p.category || 'PPSU')}</span>
+                                                            </div>
+                                                            <div class="flex items-center gap-1.5 flex-wrap mt-0.5">
+                                                                <button type="button" onclick="openPersonnelDetailModal('${escapeHtml(p.id)}')" class="font-extrabold text-sm text-slate-900 hover:text-orange-600 text-left truncate">${escapeHtml(p.name)}</button>
+                                                                ${dupNo ? `<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[9px] font-extrabold">Orang #${dupNo}</span>` : ''}
+                                                                ${highestActiveSP ? getSPBadgeHTML(highestActiveSP) : ''}
+                                                            </div>
+                                                            <p class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(genderLabel)} • PIN: ${escapeHtml(p.pin || '-')}</p>
+                                                        </div>
+                                                    </div>
+                                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${p.status === 'Aktif' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'}">${escapeHtml(p.status)}</span>
+                                                </div>
+
+                                                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5 text-[11px]">
+                                                    <div class="flex justify-between gap-2"><span class="text-slate-400 font-semibold">NIK (KTP)</span><span class="font-mono font-bold text-slate-800">${escapeHtml(p.nik || '-')}</span></div>
+                                                    <div class="flex justify-between gap-2"><span class="text-slate-400 font-semibold">No. KK</span><span class="font-mono text-slate-700">${escapeHtml(p.kkNumber || '-')}</span></div>
+                                                    <div class="flex justify-between gap-2"><span class="text-slate-400 font-semibold">BPJS Kesehatan</span><span class="font-mono font-semibold text-emerald-700">${escapeHtml(p.bpjsKesehatan || '-')}</span></div>
+                                                    <div class="flex justify-between gap-2"><span class="text-slate-400 font-semibold">BPJS Ketenagakerjaan</span><span class="font-mono font-semibold text-sky-700">${escapeHtml(p.bpjsKetenagakerjaan || '-')}</span></div>
+                                                    <div class="pt-1 border-t border-slate-200/70">
+                                                        <span class="text-slate-400 font-semibold block">Alamat:</span>
+                                                        <span class="text-slate-700 line-clamp-2">${escapeHtml(p.address || 'Belum diisi')}</span>
+                                                    </div>
+                                                </div>
+
+                                                <div class="flex items-center justify-between text-[11px] text-slate-600">
+                                                    <span class="font-semibold text-orange-800 truncate">${escapeHtml(p.zone || 'Belum Ditentukan')}</span>
+                                                    <span class="px-2 py-0.5 rounded bg-sky-50 text-sky-800 font-bold shrink-0">${escapeHtml(tenure.label)}</span>
+                                                </div>
+                                            </div>
+
+                                            <div class="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-1.5">
+                                                <button onclick="openPersonnelDetailModal('${escapeHtml(p.id)}')" class="flex-1 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold">Biodata Lengkap</button>
+                                                <button onclick="openEditPersonnelModal('${escapeHtml(p.id)}')" class="px-3 py-1.5 rounded-lg bg-orange-100 hover:bg-orange-200 text-orange-800 text-[11px] font-bold">Edit</button>
+                                                <button onclick="openIssueSPModal('${escapeHtml(p.id)}')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold">+SP</button>
+                                                <button onclick="confirmDeletePersonnel('${escapeHtml(p.id)}')" class="px-2.5 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-[11px] font-bold">Hapus</button>
+                                            </div>
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                        ` : `
+                            <!-- Tampilan Tabel Proporsional -->
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left text-xs">
+                                    <thead class="bg-orange-50/90 text-orange-950 font-bold border-b border-orange-100">
+                                        <tr>
+                                            <th class="px-3 py-3 w-16 text-center">
+                                                <div class="inline-flex items-center gap-1.5">
+                                                    <input type="checkbox" ${allFilteredSelected ? 'checked' : ''} onchange="toggleSelectAllFilteredPersonnel(this.checked)" class="rounded text-orange-600 focus:ring-orange-500 cursor-pointer" title="Pilih semua" />
+                                                    <span>No</span>
+                                                </div>
+                                            </th>
+                                            <th class="px-4 py-3 min-w-[230px]">Foto &amp; Identitas Personil</th>
+                                            <th class="px-4 py-3 min-w-[260px]">Biodata (KTP, KK, BPJS &amp; Alamat)</th>
+                                            <th class="px-4 py-3 min-w-[185px]">Penugasan &amp; Kontrak</th>
+                                            <th class="px-4 py-3 text-right min-w-[215px]">Status &amp; Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100">
+                                        ${filtered.length === 0 ? `
+                                            <tr>
+                                                <td colspan="5" class="px-4 py-12 text-center space-y-2">
+                                                    <p class="text-sm font-bold text-slate-700">Tidak Ada Data Personil yang Cocok</p>
+                                                    <p class="text-xs text-slate-400">Tambahkan personil baru atau reset filter pencarian di atas.</p>
+                                                </td>
+                                            </tr>
+                                        ` : filtered.map((p, idx) => {
+                                            const tenure = calculateContractTenure(p);
+                                            const highestActiveSP = getPersonHighestActiveSP(p.id);
+                                            const isInvalidName = isNonPersonLabel(p.name);
+                                            const isChecked = selectedPersonnelIds.has(p.id);
+                                            const dupNo = duplicateOrdinalById[p.id];
+                                            const genderLabel = p.gender || 'Laki-laki';
+                                            const hasCompleteBio = Boolean(p.nik && p.kkNumber && p.bpjsKesehatan && p.bpjsKetenagakerjaan && p.address);
+                                            return `
+                                                <tr class="${isInvalidName ? 'bg-rose-50/70' : 'hover:bg-orange-50/40'} align-top">
+                                                    <td class="px-3 py-3.5 text-center whitespace-nowrap">
+                                                        <div class="inline-flex items-center gap-1.5">
+                                                            <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleSelectPersonnel('${escapeHtml(p.id)}', this.checked)" class="rounded text-orange-600 focus:ring-orange-500 cursor-pointer" />
+                                                            <span class="font-mono font-bold text-slate-600">${idx + 1}</span>
+                                                        </div>
+                                                    </td>
+                                                    <td class="px-4 py-3.5">
+                                                        <div class="flex items-start gap-3">
+                                                            ${renderPersonnelAvatarThumb(p, 'w-11 h-11 text-xs')}
+                                                            <div class="min-w-0 space-y-1">
+                                                                <div class="flex items-center gap-1.5 flex-wrap">
+                                                                    <button type="button" onclick="openPersonnelDetailModal('${escapeHtml(p.id)}')" class="font-extrabold text-slate-900 hover:text-orange-600 text-left text-[13px] leading-tight">${escapeHtml(p.name)}</button>
+                                                                    ${dupNo ? `<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[9px] font-extrabold">#${dupNo}</span>` : ''}
+                                                                    ${highestActiveSP ? getSPBadgeHTML(highestActiveSP) : ''}
+                                                                </div>
+                                                                <div class="flex items-center gap-1.5 flex-wrap text-[11px]">
+                                                                    <span class="font-mono font-bold text-orange-700">${escapeHtml(p.id)}</span>
+                                                                    <span class="text-slate-300">•</span>
+                                                                    <span class="font-mono text-slate-500">PIN ${escapeHtml(p.pin || '-')}</span>
+                                                                    <span class="px-1.5 py-0.2 rounded bg-orange-100 text-orange-900 text-[9px] font-extrabold">${escapeHtml(p.category || 'PPSU')}</span>
+                                                                </div>
+                                                                <div class="flex items-center gap-1.5 flex-wrap">
+                                                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold ${genderLabel === 'Perempuan' ? 'bg-purple-50 text-purple-700' : 'bg-slate-100 text-slate-700'}">${escapeHtml(genderLabel)}</span>
+                                                                    ${p.phone ? `<span class="text-[11px] text-slate-500">${escapeHtml(p.phone)}</span>` : ''}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </td>
+                                                    <td class="px-4 py-3.5">
+                                                        <div class="space-y-1 text-[11px]">
+                                                            <div class="flex flex-wrap gap-x-3 gap-y-0.5">
+                                                                <span><span class="text-slate-400 font-semibold">NIK:</span> <span class="font-mono font-bold text-slate-800">${escapeHtml(p.nik || '-')}</span></span>
+                                                                <span><span class="text-slate-400 font-semibold">KK:</span> <span class="font-mono text-slate-700">${escapeHtml(p.kkNumber || '-')}</span></span>
+                                                            </div>
+                                                            <div class="flex flex-wrap gap-x-3 gap-y-0.5">
+                                                                <span><span class="text-slate-400">BPJS Kes:</span> <span class="font-mono font-semibold text-emerald-700">${escapeHtml(p.bpjsKesehatan || '-')}</span></span>
+                                                                <span><span class="text-slate-400">BPJS TK:</span> <span class="font-mono font-semibold text-sky-700">${escapeHtml(p.bpjsKetenagakerjaan || '-')}</span></span>
+                                                            </div>
+                                                            <div class="text-slate-500 line-clamp-1 max-w-[270px]" title="${escapeHtml(p.address || '')}">
+                                                                <span class="text-slate-400">Alamat:</span> ${escapeHtml(p.address || 'Belum diisi')}
+                                                            </div>
+                                                            ${!hasCompleteBio ? `<button type="button" onclick="openEditPersonnelModal('${escapeHtml(p.id)}')" class="inline-flex items-center gap-1 text-[10px] font-extrabold text-orange-600 hover:underline">+ Lengkapi Data KTP / KK / BPJS</button>` : ''}
+                                                        </div>
+                                                    </td>
+                                                    <td class="px-4 py-3.5 space-y-1">
+                                                        <div class="font-bold text-slate-800">${escapeHtml(p.role)}</div>
+                                                        <div class="text-[11px] text-orange-700 font-semibold">${escapeHtml(p.zone || 'Belum Ditentukan')}</div>
+                                                        <div class="flex items-center gap-1.5 flex-wrap pt-0.5">
+                                                            <span class="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-900 font-bold text-[10px]">${escapeHtml(tenure.label)}</span>
+                                                            <span class="text-[10px] text-slate-400">${escapeHtml(p.shift)}</span>
+                                                        </div>
+                                                    </td>
+                                                    <td class="px-4 py-3.5 text-right space-y-2">
+                                                        <div>
+                                                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${p.status === 'Aktif' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'}">${escapeHtml(p.status)}</span>
+                                                        </div>
+                                                        <div class="inline-flex flex-wrap justify-end gap-1">
+                                                            <button onclick="openPersonnelDetailModal('${escapeHtml(p.id)}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold">Biodata</button>
+                                                            <button onclick="openEditPersonnelModal('${escapeHtml(p.id)}')" class="px-2.5 py-1 rounded-lg bg-orange-100 hover:bg-orange-200 text-orange-800 text-[11px] font-bold">Edit</button>
+                                                            <button onclick="openIssueSPModal('${escapeHtml(p.id)}')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold">+SP</button>
+                                                            <button onclick="confirmDeletePersonnel('${escapeHtml(p.id)}')" class="px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-[11px] font-bold">Hapus</button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            `;
+                                        }).join('')}
+                                    </tbody>
+                                </table>
+                            </div>
+                        `}
+                    </div>
+                </div>
+            `;
+        }
+// ... existing code ... -->
+        function previewPersonnelPhotoInput(urlVal, previewBoxId, fallbackName) {
+            const box = document.getElementById(previewBoxId);
+            if (!box) return;
+            const cleanUrl = convertDriveUrlToDirectImage(urlVal);
+            const initials = escapeHtml(getInitials(fallbackName || 'PS'));
+            if (cleanUrl) {
+                box.innerHTML = `<img src="${escapeHtml(cleanUrl)}" alt="Foto Personil" class="w-full h-full object-cover" onerror="this.style.display='none'; this.parentElement.textContent='${initials}'" />`;
+            } else {
+                box.textContent = getInitials(fallbackName || 'PS');
+            }
+        }
+
+        function handlePersonnelPhotoFileUpload(inputEl, targetInputId, previewBoxId, nameInputId) {
+            const file = inputEl && inputEl.files && inputEl.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function (ev) {
+                const img = new Image();
+                img.onload = function () {
+                    const maxDim = 220;
+                    let w = img.width;
+                    let h = img.height;
+                    if (w > maxDim || h > maxDim) {
+                        if (w > h) {
+                            h = Math.round((h * maxDim) / w);
+                            w = maxDim;
+                        } else {
+                            w = Math.round((w * maxDim) / h);
+                            h = maxDim;
+                        }
+                    }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, w, h);
+                    const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+                    const urlField = document.getElementById(targetInputId);
+                    const nameField = document.getElementById(nameInputId);
+                    if (urlField) urlField.value = compressedDataUrl;
+                    previewPersonnelPhotoInput(compressedDataUrl, previewBoxId, nameField ? nameField.value : 'PS');
+                    showToast('Foto personil berhasil dimuat.', 'success');
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function openAddPersonnelModal(presetZone = 'Belum Ditentukan') {
+            const seq = getNextAvailablePJLPNumber(appState.personnel);
+            const nextNo = String(seq).padStart(3, '0');
+            const year = getTodayStr().slice(0, 4);
+            const zones = getZoneList();
+
+            openModal('Tambah Personil PJLP & Biodata Lengkap', `
+                <form onsubmit="saveNewPersonnel(event)" class="space-y-4 text-xs">
+                    <!-- Identitas Utama & Foto -->
+                    <div class="p-3.5 rounded-2xl bg-orange-50/70 border border-orange-200 flex flex-col sm:flex-row sm:items-center gap-3.5">
+                        <div id="np-photo-preview" class="w-16 h-16 rounded-2xl bg-orange-200 text-orange-900 border border-orange-300 flex items-center justify-center font-extrabold text-base shrink-0 overflow-hidden">
+                            PS
+                        </div>
+                        <div class="flex-1 space-y-2">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <label class="font-bold text-slate-700">Foto Personil (Pilih File Foto atau Tempel Link)</label>
+                                <label class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-bold cursor-pointer">
+                                    <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                                    <span>Pilih File Foto</span>
+                                    <input type="file" accept="image/*" class="hidden" onchange="handlePersonnelPhotoFileUpload(this, 'np-photo', 'np-photo-preview', 'np-name')" />
+                                </label>
+                            </div>
+                            <input id="np-photo" type="text" oninput="previewPersonnelPhotoInput(this.value, 'np-photo-preview', document.getElementById('np-name').value)" placeholder="Atau tempel link foto / Google Drive..." class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs" />
+                        </div>
+                    </div>
+<!-- ... existing code ... -->
+        function openEditPersonnelModal(personId) {
+            const p = appState.personnel.find(item => item.id === personId);
+            if (!p) return;
+            const zones = getZoneList();
+            const directPhoto = p.photoUrl ? convertDriveUrlToDirectImage(p.photoUrl) : '';
+
+            openModal(`Edit Biodata & Data Personil — ${p.name} (${p.id})`, `
+                <form onsubmit="saveEditedPersonnel(event, '${escapeHtml(p.id)}')" class="space-y-4 text-xs">
+                    <!-- Foto Personil -->
+                    <div class="p-3.5 rounded-2xl bg-orange-50/70 border border-orange-200 flex flex-col sm:flex-row sm:items-center gap-3.5">
+                        <div id="ep-photo-preview" class="w-16 h-16 rounded-2xl bg-orange-200 text-orange-900 border border-orange-300 flex items-center justify-center font-extrabold text-base shrink-0 overflow-hidden">
+                            ${directPhoto ? `<img src="${escapeHtml(directPhoto)}" alt="${escapeHtml(p.name)}" class="w-full h-full object-cover" onerror="this.style.display='none'; this.parentElement.textContent='${escapeHtml(getInitials(p.name))}'" />` : escapeHtml(getInitials(p.name))}
+                        </div>
+                        <div class="flex-1 space-y-2">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <label class="font-bold text-slate-700">Foto Personil (Pilih File Foto atau Tempel Link)</label>
+                                <label class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-bold cursor-pointer">
+                                    <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                                    <span>Ganti Foto</span>
+                                    <input type="file" accept="image/*" class="hidden" onchange="handlePersonnelPhotoFileUpload(this, 'ep-photo', 'ep-photo-preview', 'ep-name')" />
+                                </label>
+                            </div>
+                            <input id="ep-photo" type="text" value="${escapeHtml(p.photoUrl || '')}" oninput="previewPersonnelPhotoInput(this.value, 'ep-photo-preview', document.getElementById('ep-name').value)" placeholder="Atau tempel link foto / Google Drive..." class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs" />
+                        </div>
+                    </div>
+<!-- ... existing code ... -->
+        // Jalankan inisialisasi setelah DOM siap
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initApp);
+        } else {
+            initApp();
+        }
+    </script>
+</body>
+</html>

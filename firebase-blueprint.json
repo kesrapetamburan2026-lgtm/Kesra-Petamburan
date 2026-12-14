@@ -1,0 +1,171 @@
+{
+  "entities": {
+    "OrgBootstrap": {
+      "title": "OrgBootstrap",
+      "description": "Kunci aktivasi admin pengelola pertama satu kali (immutable setelah diklaim)",
+      "type": "object",
+      "properties": {
+        "ownerEmail": { "type": "string", "description": "Email Google admin pertama yang mengaktivasi sistem" },
+        "ownerUid": { "type": "string", "description": "Firebase Auth UID admin pertama" },
+        "claimedAt": { "type": "string", "format": "date-time", "description": "Server timestamp saat diklaim (FieldValue.serverTimestamp())" }
+      },
+      "required": ["ownerEmail", "ownerUid", "claimedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Daftar akun email Google yang diberi hak akses Admin Pengelola Kelurahan Petamburan",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "description": "Alamat email Google admin (huruf kecil)" },
+        "name": { "type": "string", "description": "Nama lengkap admin pengelola" },
+        "roleTitle": { "type": "string", "description": "Jabatan pengelola (mis. Operator SDM, Kasi Ekbang, Lurah)" },
+        "addedByEmail": { "type": "string", "description": "Email admin yang menambahkan" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp saat dibuat (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp saat diperbarui (FieldValue.serverTimestamp())" }
+      },
+      "required": ["email", "name", "roleTitle", "addedByEmail", "createdAt", "updatedAt"]
+    },
+    "Personnel": {
+      "title": "Personnel",
+      "description": "Data induk dan biodata lengkap personil PPSU & PPPK PW Kelurahan Petamburan (terintegrasi admin dan terisolasi per karyawan via employeeEmail)",
+      "type": "object",
+      "properties": {
+        "createdByUid": { "type": "string", "description": "Firebase Auth UID admin yang membuat data" },
+        "employeeEmail": { "type": "string", "description": "Email Google pribadi personil (huruf kecil) untuk akses Portal Karyawan" },
+        "pjlpCode": { "type": "string", "description": "Nomor ID PJLP (mis. PJLP-2026-001)" },
+        "pin": { "type": "string", "description": "Nomor PIN mesin fingerprint" },
+        "name": { "type": "string", "description": "Nama lengkap personil" },
+        "category": { "type": "string", "enum": ["PPSU", "PPPK PW"] },
+        "gender": { "type": "string", "enum": ["Laki-laki", "Perempuan"] },
+        "role": { "type": "string", "description": "Bidang tugas operasional" },
+        "zone": { "type": "string", "description": "Zona penugasan RW / Posko" },
+        "shift": { "type": "string", "description": "Jadwal shift kerja" },
+        "status": { "type": "string", "enum": ["Aktif", "Nonaktif"] },
+        "phone": { "type": "string", "description": "Nomor telepon / WhatsApp" },
+        "nik": { "type": "string", "description": "Nomor Induk Kependudukan (KTP)" },
+        "kkNumber": { "type": "string", "description": "Nomor Kartu Keluarga" },
+        "bpjsKesehatan": { "type": "string", "description": "Nomor kartu BPJS Kesehatan" },
+        "bpjsKetenagakerjaan": { "type": "string", "description": "Nomor kartu BPJS Ketenagakerjaan" },
+        "address": { "type": "string", "description": "Alamat tempat tinggal" },
+        "photoData": { "type": "string", "description": "Foto profil terkompresi (data URI)" },
+        "contractStartDate": { "type": "string", "description": "Tanggal mulai kontrak (YYYY-MM-DD)" },
+        "contractEndDate": { "type": "string", "description": "Tanggal berakhir kontrak (YYYY-MM-DD)" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp saat dibuat (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp saat diperbarui (FieldValue.serverTimestamp())" }
+      },
+      "required": ["createdByUid", "employeeEmail", "pjlpCode", "name", "category", "gender", "role", "zone", "shift", "status", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Catatan absensi harian personil dari operator admin, GPS mandiri karyawan, atau impor fingerprint",
+      "type": "object",
+      "properties": {
+        "createdByUid": { "type": "string", "description": "Firebase Auth UID pencatat absensi" },
+        "employeeEmail": { "type": "string", "description": "Email Google pemilik data absensi (huruf kecil) untuk isolasi akses" },
+        "personnelId": { "type": "string", "description": "Document ID personil" },
+        "personnelName": { "type": "string", "description": "Nama personil" },
+        "zone": { "type": "string", "description": "Zona penugasan saat absen" },
+        "date": { "type": "string", "description": "Tanggal absen YYYY-MM-DD" },
+        "monthKey": { "type": "string", "description": "Kunci bulan YYYY-MM untuk rekap" },
+        "status": { "type": "string", "enum": ["HADIR", "TERLAMBAT", "IZIN", "SAKIT", "CUTI", "ALFA"] },
+        "method": { "type": "string", "enum": ["OPERATOR", "GPS", "FINGERPRINT", "CUTI_SYNC"] },
+        "checkInTime": { "type": "string", "description": "Jam masuk HH:mm" },
+        "checkOutTime": { "type": "string", "description": "Jam pulang HH:mm" },
+        "latitude": { "type": "number", "description": "Lintang GPS" },
+        "longitude": { "type": "number", "description": "Bujur GPS" },
+        "distanceMeters": { "type": "number", "description": "Jarak ke kantor Kelurahan Petamburan (meter)" },
+        "locationLabel": { "type": "string", "description": "Label lokasi GPS" },
+        "notes": { "type": "string", "description": "Catatan tambahan absensi" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp saat dibuat (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp saat diperbarui (FieldValue.serverTimestamp())" }
+      },
+      "required": ["createdByUid", "employeeEmail", "personnelId", "personnelName", "zone", "date", "monthKey", "status", "method", "createdAt", "updatedAt"]
+    },
+    "LeaveRequest": {
+      "title": "LeaveRequest",
+      "description": "Pengajuan izin, sakit, dan cuti yang dibuat oleh karyawan atau admin dan diverifikasi oleh admin",
+      "type": "object",
+      "properties": {
+        "createdByUid": { "type": "string", "description": "Firebase Auth UID pengaju" },
+        "employeeEmail": { "type": "string", "description": "Email Google personil pemilik pengajuan (huruf kecil)" },
+        "personnelId": { "type": "string", "description": "Document ID personil" },
+        "personnelName": { "type": "string", "description": "Nama personil" },
+        "leaveType": { "type": "string", "enum": ["IZIN", "SAKIT", "CUTI"] },
+        "startDate": { "type": "string", "description": "Tanggal mulai YYYY-MM-DD" },
+        "endDate": { "type": "string", "description": "Tanggal selesai YYYY-MM-DD" },
+        "reason": { "type": "string", "description": "Alasan pengajuan" },
+        "status": { "type": "string", "enum": ["MENUNGGU", "DISETUJUI", "DITOLAK"] },
+        "reviewerNote": { "type": "string", "description": "Catatan verifikator admin" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp saat dibuat (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp saat diperbarui (FieldValue.serverTimestamp())" }
+      },
+      "required": ["createdByUid", "employeeEmail", "personnelId", "personnelName", "leaveType", "startDate", "endDate", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "WarningLetter": {
+      "title": "WarningLetter",
+      "description": "Catatan pembinaan dan Surat Peringatan (SP1-SP3) yang diterbitkan admin dan hanya dapat dibaca oleh personil terkait",
+      "type": "object",
+      "properties": {
+        "createdByUid": { "type": "string", "description": "Firebase Auth UID admin penerbit SP" },
+        "employeeEmail": { "type": "string", "description": "Email Google personil penerima SP (huruf kecil)" },
+        "personnelId": { "type": "string", "description": "Document ID personil" },
+        "personnelName": { "type": "string", "description": "Nama personil" },
+        "level": { "type": "string", "enum": ["SP1", "SP2", "SP3"] },
+        "violationCategory": { "type": "string", "description": "Kategori pelanggaran" },
+        "description": { "type": "string", "description": "Uraian pembinaan dan pelanggaran" },
+        "issuedDate": { "type": "string", "description": "Tanggal terbit YYYY-MM-DD" },
+        "validUntilDate": { "type": "string", "description": "Berlaku hingga YYYY-MM-DD" },
+        "status": { "type": "string", "enum": ["AKTIF", "SELESAI"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp saat dibuat (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp saat diperbarui (FieldValue.serverTimestamp())" }
+      },
+      "required": ["createdByUid", "employeeEmail", "personnelId", "personnelName", "level", "violationCategory", "description", "issuedDate", "validUntilDate", "status", "createdAt", "updatedAt"]
+    },
+    "WorkZone": {
+      "title": "WorkZone",
+      "description": "Master pembagian zona wilayah RW dan posko Kelurahan Petamburan (khusus Admin Pengelola)",
+      "type": "object",
+      "properties": {
+        "createdByUid": { "type": "string", "description": "Firebase Auth UID admin" },
+        "code": { "type": "string", "description": "Kode zona (mis. RW 01)" },
+        "name": { "type": "string", "description": "Nama wilayah / titik tugas" },
+        "coordinatorName": { "type": "string", "description": "Nama koordinator zona" },
+        "targetHeadcount": { "type": "integer", "description": "Target kebutuhan personil" },
+        "areaNotes": { "type": "string", "description": "Catatan ruas jalan / saluran prioritas" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp saat dibuat (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp saat diperbarui (FieldValue.serverTimestamp())" }
+      },
+      "required": ["createdByUid", "code", "name", "targetHeadcount", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/org_config/{configId}": {
+      "schema": { "$ref": "#/entities/OrgBootstrap" },
+      "description": "Kunci bootstrap satu kali untuk mengaktivasi Admin Pengelola pertama"
+    },
+    "/admins/{adminEmail}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Daftar email pengelola/admin yang diotorisasi untuk Portal Admin"
+    },
+    "/personnel/{personnelId}": {
+      "schema": { "$ref": "#/entities/Personnel" },
+      "description": "Database terpadu personil PPSU & PPPK PW (Admin penuh; Karyawan hanya data miliknya)"
+    },
+    "/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Database terpadu absensi harian (Admin penuh; Karyawan hanya absensi GPS & riwayat miliknya)"
+    },
+    "/leave_requests/{leaveId}": {
+      "schema": { "$ref": "#/entities/LeaveRequest" },
+      "description": "Database terpadu pengajuan izin, sakit, dan cuti (Karyawan mengajukan; Admin menyetujui)"
+    },
+    "/warning_letters/{warningId}": {
+      "schema": { "$ref": "#/entities/WarningLetter" },
+      "description": "Database terpadu Surat Peringatan SP1-SP3 (Admin mengelola; Karyawan hanya membaca miliknya)"
+    },
+    "/zones/{zoneId}": {
+      "schema": { "$ref": "#/entities/WorkZone" },
+      "description": "Master zona RW & Posko Kelurahan Petamburan (khusus Admin)"
+    }
+  }
+}
